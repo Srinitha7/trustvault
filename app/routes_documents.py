@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app.audit import append_audit_log, format_utc_iso
+from app.audit import append_audit_log, format_utc_iso, serialize_audit_row, verify_audit_chain
 from app.config import get_settings
 from app.db import DBConnection, get_tx
 from app.security import (
@@ -116,12 +116,29 @@ def _serialize_doc(doc: dict[str, Any], permission: str, shares: list[dict[str, 
 def get_dashboard(current_user: dict[str, Any] = Depends(get_current_user)) -> JSONResponse:
     settings = get_settings()
     with get_tx(settings) as db:
-        owned_row = db.fetchone(
-            "SELECT COUNT(*) AS cnt FROM documents WHERE owner_id = %s",
+        user_row = db.fetchone(
+            "SELECT created_at FROM users WHERE id = %s",
+            (current_user["id"],),
+        )
+        owned_stats = db.fetchone(
+            """
+            SELECT COUNT(*) AS cnt, COALESCE(SUM(size_bytes), 0) AS total_bytes
+            FROM documents
+            WHERE owner_id = %s
+            """,
             (current_user["id"],),
         )
         shared_with_me_row = db.fetchone(
             "SELECT COUNT(*) AS cnt FROM document_shares WHERE user_id = %s",
+            (current_user["id"],),
+        )
+        private_docs_row = db.fetchone(
+            """
+            SELECT COUNT(*) AS cnt
+            FROM documents d
+            WHERE d.owner_id = %s
+              AND NOT EXISTS (SELECT 1 FROM document_shares ds WHERE ds.document_id = d.id)
+            """,
             (current_user["id"],),
         )
         outgoing_rows = db.fetchall(
@@ -137,6 +154,19 @@ def get_dashboard(current_user: dict[str, Any] = Depends(get_current_user)) -> J
             """,
             (current_user["id"],),
         )
+        incoming_rows = db.fetchall(
+            """
+            SELECT d.id AS document_id, d.title AS document_title, d.filename,
+                   d.size_bytes, u.email AS owner_email, ds.permission, ds.updated_at
+            FROM document_shares ds
+            JOIN documents d ON d.id = ds.document_id
+            JOIN users u ON u.id = d.owner_id
+            WHERE ds.user_id = %s
+            ORDER BY ds.updated_at DESC
+            LIMIT 6
+            """,
+            (current_user["id"],),
+        )
         audit_row = db.fetchone(
             """
             SELECT COUNT(*) AS cnt
@@ -145,6 +175,19 @@ def get_dashboard(current_user: dict[str, Any] = Depends(get_current_user)) -> J
             """,
             (current_user["id"], current_user["id"]),
         )
+        recent_audit_rows = db.fetchall(
+            """
+            SELECT id, actor_id, actor_email, owner_id, action,
+                   document_id, document_title, target_email, permission,
+                   details, created_at, prev_hash, entry_hash
+            FROM audit_logs
+            WHERE owner_id = %s OR (document_id IS NULL AND actor_id = %s)
+            ORDER BY id DESC
+            LIMIT 6
+            """,
+            (current_user["id"], current_user["id"]),
+        )
+        integrity = verify_audit_chain(db)
 
     outgoing = [
         {
@@ -159,17 +202,41 @@ def get_dashboard(current_user: dict[str, Any] = Depends(get_current_user)) -> J
         }
         for r in outgoing_rows
     ]
+    incoming = [
+        {
+            "id": str(r["document_id"]),
+            "title": r["document_title"],
+            "filename": r["filename"],
+            "size_bytes": r["size_bytes"],
+            "owner_email": r["owner_email"],
+            "permission": r["permission"],
+            "updated_at": format_utc_iso(r["updated_at"]),
+        }
+        for r in incoming_rows
+    ]
+    view_shares = sum(1 for s in outgoing if s["permission"] == "view")
+    download_shares = sum(1 for s in outgoing if s["permission"] == "download")
 
     return JSONResponse(
         content={
-            "user": current_user,
+            "user": {
+                **current_user,
+                "created_at": format_utc_iso(user_row["created_at"]) if user_row else None,
+            },
             "counts": {
-                "owned": owned_row["cnt"] if owned_row else 0,
+                "owned": owned_stats["cnt"] if owned_stats else 0,
+                "private_owned": private_docs_row["cnt"] if private_docs_row else 0,
                 "outgoing_shares": len(outgoing),
+                "outgoing_view_shares": view_shares,
+                "outgoing_download_shares": download_shares,
                 "shared_with_me": shared_with_me_row["cnt"] if shared_with_me_row else 0,
                 "audit_events": audit_row["cnt"] if audit_row else 0,
+                "storage_bytes": int(owned_stats["total_bytes"]) if owned_stats else 0,
             },
             "outgoing_transfers": outgoing,
+            "incoming_shares": incoming,
+            "recent_activity": [serialize_audit_row(r) for r in recent_audit_rows],
+            "integrity": integrity,
             "guarantees": [
                 {"code": "G1", "label": "UUID isolation & server-side authorization on every route"},
                 {"code": "G2", "label": "Live DB permission checks & no-store headers for instant revocation"},

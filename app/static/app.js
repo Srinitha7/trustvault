@@ -28,10 +28,11 @@
   }
 
   function formatTime(iso) {
+    if (!iso) return "—";
     try {
       return new Date(iso).toLocaleString();
     } catch {
-      return iso || "";
+      return iso;
     }
   }
 
@@ -80,7 +81,7 @@
     }
     if (!checks.len || score <= 2) {
       bar.style.width = "30%";
-      bar.style.backgroundColor = "#ef4444";
+      bar.style.backgroundColor = "#fb7185";
       label.textContent = checks.len ? "Weak" : "Too short (min 6)";
     } else if (score === 3) {
       bar.style.width = "55%";
@@ -88,7 +89,7 @@
       label.textContent = "Fair";
     } else if (score === 4) {
       bar.style.width = "80%";
-      bar.style.backgroundColor = "#3b82f6";
+      bar.style.backgroundColor = "#22d3ee";
       label.textContent = "Good";
     } else {
       bar.style.width = "100%";
@@ -114,6 +115,7 @@
     $("app-view").classList.remove("hidden");
     $("user-email-display").textContent = user.email;
     $("user-role-badge").textContent = user.role;
+    $("dash-greeting-name").textContent = user.full_name || user.email;
     switchAppView("dashboard");
   }
 
@@ -158,19 +160,127 @@
 
   function emptyState(message) {
     const p = document.createElement("p");
-    p.className = "muted";
+    p.className = "muted small-text";
     p.textContent = message;
     return p;
   }
 
+  function actionBadgeKind(action) {
+    if (action === "login" || action === "upload") return "ok";
+    if (action === "share" || action === "view" || action === "download") return "cyan";
+    if (action === "revoke" || action === "delete") return "danger";
+    return "neutral";
+  }
+
   // --- Dashboard ---
+  function renderProfileDetails(user) {
+    const grid = $("profile-details-grid");
+    grid.innerHTML = "";
+    const items = [
+      ["Account Name", user.full_name || "—"],
+      ["Email", user.email],
+      ["Assigned Role", `${user.role} (server-enforced)`],
+      ["Account Created", formatTime(user.created_at)],
+      ["Session Storage", "HttpOnly · SameSite=Lax"],
+      ["File Storage", "PostgreSQL Private BYTEA"],
+    ];
+    for (const [label, value] of items) {
+      const box = document.createElement("div");
+      box.className = "profile-item";
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      box.append(dt, dd);
+      grid.appendChild(box);
+    }
+  }
+
+  function renderRecentActivity(entries) {
+    const container = $("dash-recent-activity");
+    container.innerHTML = "";
+    if (!entries || !entries.length) {
+      container.appendChild(emptyState("No security events recorded yet."));
+      return;
+    }
+    for (const e of entries) {
+      const row = document.createElement("div");
+      row.className = "activity-item";
+
+      const left = document.createElement("div");
+      left.className = "activity-main";
+      left.appendChild(makeBadge(e.action, actionBadgeKind(e.action)));
+      const txt = document.createElement("span");
+      txt.className = "activity-text";
+      txt.title = e.details;
+      txt.textContent = e.details;
+      left.appendChild(txt);
+
+      const time = document.createElement("span");
+      time.className = "activity-time";
+      time.textContent = formatTime(e.created_at);
+
+      row.append(left, time);
+      container.appendChild(row);
+    }
+  }
+
+  function renderDashIncoming(incoming) {
+    const container = $("dash-incoming-container");
+    container.innerHTML = "";
+    if (!incoming || !incoming.length) {
+      container.appendChild(emptyState("No external documents have been shared with you yet."));
+      return;
+    }
+    for (const doc of incoming.slice(0, 3)) {
+      const item = document.createElement("div");
+      item.className = "incoming-item";
+
+      const left = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = doc.title;
+      const meta = document.createElement("div");
+      meta.className = "muted small-text";
+      meta.textContent = `from ${doc.owner_email} · ${formatBytes(doc.size_bytes)}`;
+      left.append(title, meta);
+
+      const right = document.createElement("div");
+      right.className = "action-row";
+      right.appendChild(makeBadge(doc.permission, doc.permission === "download" ? "cyan" : "warn"));
+      right.appendChild(makeBtn("View", "btn-ghost", () => openViewer(doc)));
+      if (doc.permission === "download") {
+        right.appendChild(makeBtn("Download", "btn-neon", () => triggerDownload(doc)));
+      }
+
+      item.append(left, right);
+      container.appendChild(item);
+    }
+  }
+
   async function loadDashboard() {
     try {
       const data = await apiJson("/api/dashboard");
-      $("stat-owned").textContent = data.counts.owned;
-      $("stat-outgoing").textContent = data.counts.outgoing_shares;
-      $("stat-shared").textContent = data.counts.shared_with_me;
-      $("stat-audit").textContent = data.counts.audit_events;
+      const c = data.counts;
+      const sharedOwned = Math.max(0, c.owned - (c.private_owned ?? c.owned));
+
+      $("dash-greeting-name").textContent = data.user.full_name || data.user.email;
+      $("stat-owned").textContent = c.owned;
+      $("stat-owned-sub").textContent = `${c.private_owned ?? 0} private · ${sharedOwned} shared`;
+      $("stat-outgoing").textContent = c.outgoing_shares;
+      $("stat-outgoing-sub").textContent = `${c.outgoing_view_shares ?? 0} view · ${c.outgoing_download_shares ?? 0} download`;
+      $("stat-shared").textContent = c.shared_with_me;
+      $("stat-storage").textContent = formatBytes(c.storage_bytes ?? 0);
+      $("stat-audit").textContent = c.audit_events;
+
+      if (data.integrity) {
+        $("stat-audit-sub").textContent = data.integrity.valid
+          ? `Chain verified (${data.integrity.total_entries} total)`
+          : `Tampering detected at #${data.integrity.broken_at_id}`;
+      }
+
+      renderProfileDetails(data.user);
+      renderRecentActivity(data.recent_activity);
+      renderDashIncoming(data.incoming_shares);
 
       const gList = $("guarantees-list");
       gList.innerHTML = "";
@@ -197,6 +307,7 @@
             <th>Document</th>
             <th>Recipient</th>
             <th>Level</th>
+            <th>Updated</th>
             <th>Action</th>
           </tr>
         </thead>
@@ -210,7 +321,10 @@
         const tdRec = document.createElement("td");
         tdRec.textContent = t.recipient_email;
         const tdPerm = document.createElement("td");
-        tdPerm.appendChild(makeBadge(t.permission, t.permission === "download" ? "info" : "warn"));
+        tdPerm.appendChild(makeBadge(t.permission, t.permission === "download" ? "cyan" : "warn"));
+        const tdTime = document.createElement("td");
+        tdTime.className = "muted small-text";
+        tdTime.textContent = formatTime(t.updated_at);
         const tdAct = document.createElement("td");
         tdAct.appendChild(
           makeBtn("Revoke", "btn-danger", async () => {
@@ -219,7 +333,7 @@
           })
         );
 
-        tr.append(tdDoc, tdRec, tdPerm, tdAct);
+        tr.append(tdDoc, tdRec, tdPerm, tdTime, tdAct);
         tbody.appendChild(tr);
       }
       table.appendChild(tbody);
@@ -257,7 +371,7 @@
     table.innerHTML = `
       <thead>
         <tr>
-          <th>Title & File</th>
+          <th>Title &amp; File</th>
           <th>Size</th>
           <th>Shared With</th>
           <th>Actions</th>
@@ -311,7 +425,7 @@
       row.append(
         makeBtn("View", "btn-ghost", () => openViewer(doc)),
         makeBtn("Download", "btn-ghost", () => triggerDownload(doc)),
-        makeBtn("Share", "btn-primary", () => openShareModal(doc)),
+        makeBtn("Share", "btn-neon", () => openShareModal(doc)),
         makeBtn("Audit", "btn-ghost", () => {
           state.auditDocFilter = { id: doc.id, title: doc.title };
           switchAppView("audit");
@@ -341,7 +455,7 @@
     table.innerHTML = `
       <thead>
         <tr>
-          <th>Title & File</th>
+          <th>Title &amp; File</th>
           <th>Owner</th>
           <th>Permission</th>
           <th>Actions</th>
@@ -365,14 +479,14 @@
       tdOwner.textContent = doc.owner_email;
 
       const tdPerm = document.createElement("td");
-      tdPerm.appendChild(makeBadge(doc.permission, doc.permission === "download" ? "info" : "warn"));
+      tdPerm.appendChild(makeBadge(doc.permission, doc.permission === "download" ? "cyan" : "warn"));
 
       const tdActions = document.createElement("td");
       const row = document.createElement("div");
       row.className = "action-row";
-      row.append(makeBtn("View", "btn-primary", () => openViewer(doc)));
+      row.append(makeBtn("View", "btn-neon", () => openViewer(doc)));
       if (doc.permission === "download") {
-        row.append(makeBtn("Download", "btn-ghost", () => triggerDownload(doc)));
+        row.appendChild(makeBtn("Download", "btn-ghost", () => triggerDownload(doc)));
       }
       tdActions.appendChild(row);
 
@@ -508,13 +622,6 @@
   }
 
   // --- Audit Trail ---
-  function actionBadgeKind(action) {
-    if (action === "login" || action === "upload") return "ok";
-    if (action === "share" || action === "view" || action === "download") return "info";
-    if (action === "revoke" || action === "delete") return "danger";
-    return "neutral";
-  }
-
   function renderIntegrity(integrity) {
     const badge = $("integrity-badge");
     if (!integrity) return;
@@ -596,6 +703,20 @@
     }
   }
 
+  async function verifyChainNow() {
+    try {
+      const data = await apiJson("/api/audit/verify");
+      renderIntegrity(data.integrity);
+      showToast(
+        data.integrity.valid ? "Audit hash chain verified intact" : "Audit chain tampering detected!",
+        data.integrity.valid ? "ok" : "error"
+      );
+      if (state.activeView === "dashboard") loadDashboard();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
   // --- Event Wiring ---
   function initEvents() {
     document.querySelectorAll("[data-auth-tab]").forEach((btn) => {
@@ -655,6 +776,11 @@
       btn.addEventListener("click", () => switchAppView(btn.dataset.view));
     });
 
+    $("quick-upload-btn").addEventListener("click", () => switchAppView("owned"));
+    $("quick-shared-btn").addEventListener("click", () => switchAppView("shared"));
+    $("quick-verify-btn").addEventListener("click", verifyChainNow);
+    $("dash-view-audit-btn").addEventListener("click", () => switchAppView("audit"));
+
     $("refresh-dashboard-btn").addEventListener("click", loadDashboard);
     $("refresh-audit-btn").addEventListener("click", loadAudit);
     $("audit-action-filter").addEventListener("change", loadAudit);
@@ -663,18 +789,7 @@
       loadAudit();
     });
 
-    $("verify-chain-btn").addEventListener("click", async () => {
-      try {
-        const data = await apiJson("/api/audit/verify");
-        renderIntegrity(data.integrity);
-        showToast(
-          data.integrity.valid ? "Audit hash chain verified intact" : "Audit chain tampering detected!",
-          data.integrity.valid ? "ok" : "error"
-        );
-      } catch (err) {
-        showToast(err.message, "error");
-      }
-    });
+    $("verify-chain-btn").addEventListener("click", verifyChainNow);
 
     $("upload-form").addEventListener("submit", async (e) => {
       e.preventDefault();

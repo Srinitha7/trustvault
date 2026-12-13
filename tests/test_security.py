@@ -334,3 +334,45 @@ def test_g2_permission_downgrade_and_invalid_uuid_rejected(client: TestClient) -
 
     # Malformed UUID never causes a 500 server error
     assert bob.get("/api/documents/not-a-valid-uuid/view").status_code == 400
+
+
+def test_dashboard_telemetry_and_isolation(client: TestClient) -> None:
+    client.post(
+        "/api/auth/signup",
+        json={"email": "alice@example.com", "password": "Password1!", "full_name": "Alice"},
+    )
+    client.post(
+        "/api/documents",
+        files={"file": ("private.txt", b"12345", "text/plain")},
+    )
+    shared_doc_id = client.post(
+        "/api/documents",
+        files={"file": ("shared.txt", b"1234567890", "text/plain")},
+    ).json()["document"]["id"]
+
+    bob = TestClient(create_app())
+    bob.post(
+        "/api/auth/signup",
+        json={"email": "bob@example.com", "password": "Password1!", "full_name": "Bob"},
+    )
+    client.post(
+        f"/api/documents/{shared_doc_id}/share",
+        json={"email": "bob@example.com", "permission": "view"},
+    )
+
+    alice_dash = client.get("/api/dashboard").json()
+    assert alice_dash["counts"]["owned"] == 2
+    assert alice_dash["counts"]["private_owned"] == 1
+    assert alice_dash["counts"]["outgoing_shares"] == 1
+    assert alice_dash["counts"]["outgoing_view_shares"] == 1
+    assert alice_dash["counts"]["outgoing_download_shares"] == 0
+    assert alice_dash["counts"]["storage_bytes"] == 15
+    assert alice_dash["integrity"]["valid"] is True
+    assert len(alice_dash["recent_activity"]) >= 3
+
+    bob_dash = bob.get("/api/dashboard").json()
+    assert bob_dash["counts"]["owned"] == 0
+    assert bob_dash["counts"]["shared_with_me"] == 1
+    assert len(bob_dash["incoming_shares"]) == 1
+    # Bob's dashboard recent_activity must NOT include Alice's private upload
+    assert all("private.txt" not in e["details"] for e in bob_dash["recent_activity"])

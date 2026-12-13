@@ -7,13 +7,24 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-cyan"></div>
+    <div class="orb orb-violet"></div>
+    <div class="orb orb-emerald"></div>
+  </div>
+
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- Auth View -->
   <main id="auth-view" class="auth-shell">
-    <section class="auth-card">
+    <section class="auth-card glass-panel">
       <div class="brand-row">
-        <div class="brand-badge" aria-hidden="true">TV</div>
+        <div class="brand-badge" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
         <div>
           <h1>TrustVault</h1>
           <p class="subtitle">Zero-trust confidential document sharing</p>
@@ -31,7 +42,7 @@
 
       <form id="login-form" class="auth-form">
         <label>
-          Email
+          Email Address
           <input id="login-email" type="email" autocomplete="email" required placeholder="alice@company.com" />
         </label>
         <label>
@@ -39,7 +50,7 @@
           <input id="login-password" type="password" autocomplete="current-password" required placeholder="Enter your password" />
         </label>
         <p id="login-error" class="form-error hidden"></p>
-        <button type="submit" class="btn btn-primary btn-full">Log In to TrustVault</button>
+        <button type="submit" class="btn btn-neon btn-full">Log In to TrustVault</button>
       </form>
 
       <form id="signup-form" class="auth-form hidden">
@@ -48,7 +59,7 @@
           <input id="signup-name" type="text" autocomplete="name" placeholder="Srinitha" />
         </label>
         <label>
-          Email
+          Email Address
           <input id="signup-email" type="email" autocomplete="email" required placeholder="you@company.com" />
         </label>
         <label>
@@ -74,7 +85,7 @@
         </div>
 
         <p id="signup-error" class="form-error hidden"></p>
-        <button type="submit" class="btn btn-primary btn-full">Create Account</button>
+        <button type="submit" class="btn btn-neon btn-full">Create Vault Account</button>
       </form>
     </section>
   </main>
@@ -83,10 +94,15 @@
   <div id="app-view" class="app-shell hidden">
     <header class="topbar">
       <div class="topbar-left">
-        <div class="brand-badge small" aria-hidden="true">TV</div>
+        <div class="brand-badge small" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
         <div>
-          <strong>TrustVault</strong>
-          <span class="topbar-sub">Snovasys Challenge 2026</span>
+          <strong class="brand-title">TrustVault</strong>
+          <span class="topbar-sub">Snovasys Fresher Challenge 2026</span>
         </div>
       </div>
 
@@ -99,8 +115,9 @@
 
       <div class="topbar-right">
         <div class="user-pill">
+          <span class="status-dot" aria-hidden="true"></span>
           <span id="user-email-display"></span>
-          <span id="user-role-badge" class="badge badge-neutral">user</span>
+          <span id="user-role-badge" class="badge badge-cyan">user</span>
         </div>
         <button id="logout-btn" type="button" class="btn btn-ghost">Log Out</button>
       </div>
@@ -109,37 +126,52 @@
     <main class="main-content">
       <!-- Dashboard View -->
       <section id="view-dashboard" class="panel-view">
-        <div class="section-head">
-          <div>
-            <h2>Security Dashboard</h2>
-            <p class="muted">Live overview of your vault, active shares, and enforced server guarantees.</p>
+        <div class="hero-banner glass-panel">
+          <div class="hero-copy">
+            <span class="eyebrow">ZERO-TRUST SECURITY COMMAND CENTER</span>
+            <h2>Welcome back, <span id="dash-greeting-name" class="neon-text">Vault Owner</span></h2>
+            <p class="muted">Every document access, share, and revocation is evaluated live on the server and sealed into a SHA-256 hash chain.</p>
+            <div class="hero-actions">
+              <button id="quick-upload-btn" type="button" class="btn btn-neon">+ Upload Document</button>
+              <button id="quick-shared-btn" type="button" class="btn btn-ghost">Shared With Me</button>
+              <button id="quick-verify-btn" type="button" class="btn btn-ghost">Verify Audit Chain</button>
+            </div>
           </div>
-          <blockquote class="privacy-quote compact">
-            “Privacy is not an option — every document stays unreachable until explicitly shared, and revocation is instant.”
+          <blockquote class="privacy-quote hero-quote">
+            “Privacy is not an option — every file stays unreachable until explicitly shared, and revocation stops access immediately.”
           </blockquote>
         </div>
 
         <div class="stats-grid">
-          <article class="stat-card">
+          <article class="stat-card glow-cyan">
             <span class="stat-label">Owned Documents</span>
             <strong id="stat-owned" class="stat-value">0</strong>
+            <span id="stat-owned-sub" class="stat-sub">0 private · 0 shared</span>
           </article>
-          <article class="stat-card">
+          <article class="stat-card glow-violet">
             <span class="stat-label">Active Outgoing Shares</span>
             <strong id="stat-outgoing" class="stat-value">0</strong>
+            <span id="stat-outgoing-sub" class="stat-sub">0 view · 0 download</span>
           </article>
-          <article class="stat-card">
+          <article class="stat-card glow-amber">
             <span class="stat-label">Shared With Me</span>
             <strong id="stat-shared" class="stat-value">0</strong>
+            <span class="stat-sub">Live server-gated access</span>
           </article>
-          <article class="stat-card">
-            <span class="stat-label">Audit Events</span>
+          <article class="stat-card glow-cyan">
+            <span class="stat-label">Encrypted Vault Storage</span>
+            <strong id="stat-storage" class="stat-value">0 B</strong>
+            <span class="stat-sub">Private PostgreSQL BYTEA</span>
+          </article>
+          <article class="stat-card glow-emerald">
+            <span class="stat-label">Audit Chain Status</span>
             <strong id="stat-audit" class="stat-value">0</strong>
+            <span id="stat-audit-sub" class="stat-sub">Checking hash chain...</span>
           </article>
         </div>
 
         <div class="two-col">
-          <section class="card">
+          <section class="card glass-panel">
             <div class="card-head">
               <h3>Outgoing Transfers</h3>
               <button type="button" class="btn btn-sm btn-ghost" id="refresh-dashboard-btn">Refresh</button>
@@ -147,11 +179,31 @@
             <div id="outgoing-transfers-container" class="table-wrap"></div>
           </section>
 
-          <section class="card">
+          <section class="card glass-panel">
             <div class="card-head">
-              <h3>Active Security Guarantees</h3>
-              <span class="badge badge-ok">Enforced Live</span>
+              <h3>Profile &amp; Session Security</h3>
+              <span class="badge badge-ok"><span class="pulse-mini"></span>Active Session</span>
             </div>
+            <dl id="profile-details-grid" class="profile-grid"></dl>
+          </section>
+        </div>
+
+        <div class="two-col" style="margin-top: 18px;">
+          <section class="card glass-panel">
+            <div class="card-head">
+              <h3>Recent Security Activity</h3>
+              <button id="dash-view-audit-btn" type="button" class="btn btn-sm btn-ghost">Full Audit Trail</button>
+            </div>
+            <div id="dash-recent-activity" class="activity-feed"></div>
+          </section>
+
+          <section class="card glass-panel">
+            <div class="card-head">
+              <h3>Incoming Shared Files &amp; Guarantees</h3>
+              <span class="badge badge-cyan">G1–G5 Enforced</span>
+            </div>
+            <div id="dash-incoming-container" class="incoming-mini"></div>
+            <h4 class="sub-heading">Active Hard Gates</h4>
             <ul id="guarantees-list" class="guarantees-list"></ul>
           </section>
         </div>
@@ -166,20 +218,20 @@
           </div>
         </div>
 
-        <section class="card upload-card">
+        <section class="card glass-panel upload-card">
           <h3>Upload Confidential Document</h3>
           <form id="upload-form" class="upload-form">
             <input id="upload-title" type="text" placeholder="Optional document title (defaults to filename)" maxlength="180" />
             <input id="upload-file" type="file" required />
-            <button type="submit" class="btn btn-primary">Upload Privately</button>
+            <button type="submit" class="btn btn-neon">Upload Privately</button>
           </form>
           <p class="muted small-text">Maximum size: 10 MB. Filenames are sanitized against path traversal. Never stored in public folders.</p>
         </section>
 
-        <section class="card">
+        <section class="card glass-panel">
           <div class="card-head">
             <h3>Your Vault</h3>
-            <span id="owned-count-label" class="muted">0 documents</span>
+            <span id="owned-count-label" class="badge badge-cyan">0 documents</span>
           </div>
           <div id="owned-docs-container" class="table-wrap"></div>
         </section>
@@ -194,10 +246,10 @@
           </div>
         </div>
 
-        <section class="card">
+        <section class="card glass-panel">
           <div class="card-head">
             <h3>Accessible Documents</h3>
-            <span id="shared-count-label" class="muted">0 documents</span>
+            <span id="shared-count-label" class="badge badge-violet">0 documents</span>
           </div>
           <div id="shared-docs-container" class="table-wrap"></div>
         </section>
@@ -212,11 +264,11 @@
           </div>
           <div class="audit-actions">
             <span id="integrity-badge" class="badge badge-neutral">Checking integrity...</span>
-            <button id="verify-chain-btn" type="button" class="btn btn-sm btn-primary">Verify Hash Chain</button>
+            <button id="verify-chain-btn" type="button" class="btn btn-sm btn-neon">Verify Hash Chain</button>
           </div>
         </div>
 
-        <section class="card">
+        <section class="card glass-panel">
           <div class="card-head audit-filters">
             <div class="filter-group">
               <label class="inline-label">
@@ -245,7 +297,7 @@
 
   <!-- Share Modal -->
   <div id="share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
-    <div class="modal-card">
+    <div class="modal-card glass-panel">
       <div class="card-head">
         <h3 id="share-modal-title">Share Document</h3>
         <button type="button" class="btn btn-sm btn-ghost" data-close-modal="share-modal">Close</button>
@@ -264,7 +316,7 @@
             <option value="download">download (view and download allowed)</option>
           </select>
         </label>
-        <button type="submit" class="btn btn-primary">Grant / Update Access</button>
+        <button type="submit" class="btn btn-neon">Grant / Update Access</button>
       </form>
       <div class="share-list-section">
         <h4>Current Access List</h4>
@@ -275,7 +327,7 @@
 
   <!-- Viewer Modal -->
   <div id="viewer-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="viewer-modal-title">
-    <div class="modal-card modal-wide">
+    <div class="modal-card modal-wide glass-panel">
       <div class="card-head">
         <div>
           <h3 id="viewer-modal-title">Document Preview</h3>
