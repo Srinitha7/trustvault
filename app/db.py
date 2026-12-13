@@ -217,6 +217,9 @@ def init_db(settings: Settings | None = None) -> None:
                     for path in migration_files:
                         cur.execute(path.read_text(encoding="utf-8"))
                     conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
                 finally:
                     cur.execute("SELECT pg_advisory_unlock(884422)")
                     conn.commit()
