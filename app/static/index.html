@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TrustVault — Confidential Document Sharing</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Auth View -->
+  <main id="auth-view" class="auth-shell">
+    <section class="auth-card">
+      <div class="brand-row">
+        <div class="brand-badge" aria-hidden="true">TV</div>
+        <div>
+          <h1>TrustVault</h1>
+          <p class="subtitle">Zero-trust confidential document sharing</p>
+        </div>
+      </div>
+
+      <blockquote class="privacy-quote">
+        “Confidentiality is enforced by server architecture and tamper-evident history — never by hiding buttons.”
+      </blockquote>
+
+      <div class="tabs" role="tablist">
+        <button id="tab-login" class="tab-btn active" type="button" data-auth-tab="login">Log In</button>
+        <button id="tab-signup" class="tab-btn" type="button" data-auth-tab="signup">Sign Up</button>
+      </div>
+
+      <form id="login-form" class="auth-form">
+        <label>
+          Email
+          <input id="login-email" type="email" autocomplete="email" required placeholder="alice@company.com" />
+        </label>
+        <label>
+          Password
+          <input id="login-password" type="password" autocomplete="current-password" required placeholder="Enter your password" />
+        </label>
+        <p id="login-error" class="form-error hidden"></p>
+        <button type="submit" class="btn btn-primary btn-full">Log In to TrustVault</button>
+      </form>
+
+      <form id="signup-form" class="auth-form hidden">
+        <label>
+          Full Name
+          <input id="signup-name" type="text" autocomplete="name" placeholder="Srinitha" />
+        </label>
+        <label>
+          Email
+          <input id="signup-email" type="email" autocomplete="email" required placeholder="you@company.com" />
+        </label>
+        <label>
+          Password <span class="hint">(min 6 characters)</span>
+          <input id="signup-password" type="password" autocomplete="new-password" minlength="6" required placeholder="Create a strong password" />
+        </label>
+
+        <div class="strength-box" aria-live="polite">
+          <div class="strength-header">
+            <span>Password strength</span>
+            <span id="strength-label" class="strength-label">Enter password</span>
+          </div>
+          <div class="strength-track">
+            <div id="strength-bar" class="strength-bar"></div>
+          </div>
+          <ul class="strength-checks">
+            <li id="chk-len">At least 6 characters (required)</li>
+            <li id="chk-lower">Lowercase letter (a-z)</li>
+            <li id="chk-upper">Uppercase letter (A-Z)</li>
+            <li id="chk-num">Number (0-9)</li>
+            <li id="chk-sym">Special symbol (!@#$...)</li>
+          </ul>
+        </div>
+
+        <p id="signup-error" class="form-error hidden"></p>
+        <button type="submit" class="btn btn-primary btn-full">Create Account</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- Authenticated App View -->
+  <div id="app-view" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-badge small" aria-hidden="true">TV</div>
+        <div>
+          <strong>TrustVault</strong>
+          <span class="topbar-sub">Snovasys Challenge 2026</span>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Primary">
+        <button class="nav-btn active" type="button" data-view="dashboard">Dashboard</button>
+        <button class="nav-btn" type="button" data-view="owned">Owned Documents</button>
+        <button class="nav-btn" type="button" data-view="shared">Shared With Me</button>
+        <button class="nav-btn" type="button" data-view="audit">Audit Trail</button>
+      </nav>
+
+      <div class="topbar-right">
+        <div class="user-pill">
+          <span id="user-email-display"></span>
+          <span id="user-role-badge" class="badge badge-neutral">user</span>
+        </div>
+        <button id="logout-btn" type="button" class="btn btn-ghost">Log Out</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- Dashboard View -->
+      <section id="view-dashboard" class="panel-view">
+        <div class="section-head">
+          <div>
+            <h2>Security Dashboard</h2>
+            <p class="muted">Live overview of your vault, active shares, and enforced server guarantees.</p>
+          </div>
+          <blockquote class="privacy-quote compact">
+            “Privacy is not an option — every document stays unreachable until explicitly shared, and revocation is instant.”
+          </blockquote>
+        </div>
+
+        <div class="stats-grid">
+          <article class="stat-card">
+            <span class="stat-label">Owned Documents</span>
+            <strong id="stat-owned" class="stat-value">0</strong>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">Active Outgoing Shares</span>
+            <strong id="stat-outgoing" class="stat-value">0</strong>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">Shared With Me</span>
+            <strong id="stat-shared" class="stat-value">0</strong>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">Audit Events</span>
+            <strong id="stat-audit" class="stat-value">0</strong>
+          </article>
+        </div>
+
+        <div class="two-col">
+          <section class="card">
+            <div class="card-head">
+              <h3>Outgoing Transfers</h3>
+              <button type="button" class="btn btn-sm btn-ghost" id="refresh-dashboard-btn">Refresh</button>
+            </div>
+            <div id="outgoing-transfers-container" class="table-wrap"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h3>Active Security Guarantees</h3>
+              <span class="badge badge-ok">Enforced Live</span>
+            </div>
+            <ul id="guarantees-list" class="guarantees-list"></ul>
+          </section>
+        </div>
+      </section>
+
+      <!-- Owned Documents View -->
+      <section id="view-owned" class="panel-view hidden">
+        <div class="section-head">
+          <div>
+            <h2>Owned Documents</h2>
+            <p class="muted">Private by default. Stored inside PostgreSQL (max 10 MB). Share or revoke per user anytime.</p>
+          </div>
+        </div>
+
+        <section class="card upload-card">
+          <h3>Upload Confidential Document</h3>
+          <form id="upload-form" class="upload-form">
+            <input id="upload-title" type="text" placeholder="Optional document title (defaults to filename)" maxlength="180" />
+            <input id="upload-file" type="file" required />
+            <button type="submit" class="btn btn-primary">Upload Privately</button>
+          </form>
+          <p class="muted small-text">Maximum size: 10 MB. Filenames are sanitized against path traversal. Never stored in public folders.</p>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h3>Your Vault</h3>
+            <span id="owned-count-label" class="muted">0 documents</span>
+          </div>
+          <div id="owned-docs-container" class="table-wrap"></div>
+        </section>
+      </section>
+
+      <!-- Shared With Me View -->
+      <section id="view-shared" class="panel-view hidden">
+        <div class="section-head">
+          <div>
+            <h2>Shared With Me</h2>
+            <p class="muted">Permissions are checked live on the server for every view and download request.</p>
+          </div>
+        </div>
+
+        <section class="card">
+          <div class="card-head">
+            <h3>Accessible Documents</h3>
+            <span id="shared-count-label" class="muted">0 documents</span>
+          </div>
+          <div id="shared-docs-container" class="table-wrap"></div>
+        </section>
+      </section>
+
+      <!-- Audit Trail View -->
+      <section id="view-audit" class="panel-view hidden">
+        <div class="section-head">
+          <div>
+            <h2>Tamper-Evident Audit Trail</h2>
+            <p class="muted">Append-only SHA-256 hash-chained log. Edits and deletes are blocked at both API and PostgreSQL trigger layers.</p>
+          </div>
+          <div class="audit-actions">
+            <span id="integrity-badge" class="badge badge-neutral">Checking integrity...</span>
+            <button id="verify-chain-btn" type="button" class="btn btn-sm btn-primary">Verify Hash Chain</button>
+          </div>
+        </div>
+
+        <section class="card">
+          <div class="card-head audit-filters">
+            <div class="filter-group">
+              <label class="inline-label">
+                Action
+                <select id="audit-action-filter">
+                  <option value="">All Actions</option>
+                  <option value="login">login</option>
+                  <option value="upload">upload</option>
+                  <option value="share">share</option>
+                  <option value="revoke">revoke</option>
+                  <option value="view">view</option>
+                  <option value="download">download</option>
+                  <option value="delete">delete</option>
+                </select>
+              </label>
+              <span id="audit-doc-filter-pill" class="badge badge-info hidden"></span>
+              <button id="clear-audit-filter-btn" type="button" class="btn btn-sm btn-ghost hidden">Clear Doc Filter</button>
+            </div>
+            <button id="refresh-audit-btn" type="button" class="btn btn-sm btn-ghost">Refresh</button>
+          </div>
+          <div id="audit-table-container" class="table-wrap"></div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <!-- Share Modal -->
+  <div id="share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+    <div class="modal-card">
+      <div class="card-head">
+        <h3 id="share-modal-title">Share Document</h3>
+        <button type="button" class="btn btn-sm btn-ghost" data-close-modal="share-modal">Close</button>
+      </div>
+      <p id="share-doc-name" class="muted"></p>
+      <form id="share-form" class="stack-form">
+        <input type="hidden" id="share-doc-id" />
+        <label>
+          Recipient Email (registered user)
+          <input id="share-email" type="email" required placeholder="colleague@company.com" />
+        </label>
+        <label>
+          Permission Level
+          <select id="share-permission">
+            <option value="view">view (preview only — download returns 403)</option>
+            <option value="download">download (view and download allowed)</option>
+          </select>
+        </label>
+        <button type="submit" class="btn btn-primary">Grant / Update Access</button>
+      </form>
+      <div class="share-list-section">
+        <h4>Current Access List</h4>
+        <div id="share-modal-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Viewer Modal -->
+  <div id="viewer-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="viewer-modal-title">
+    <div class="modal-card modal-wide">
+      <div class="card-head">
+        <div>
+          <h3 id="viewer-modal-title">Document Preview</h3>
+          <p id="viewer-meta" class="muted small-text"></p>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost" data-close-modal="viewer-modal">Close</button>
+      </div>
+      <div id="viewer-body" class="viewer-body"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
