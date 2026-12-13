@@ -22,3 +22,9 @@ This log documents how AI tools were used while building **TrustVault** for the 
   1. **Raw binary exfiltration via `/view` (G3):** If `/view` naively streams `application/octet-stream` or `.zip`/`.bin` bytes to a `view`-only user, the user can save the response from the network tab and bypass `/download` returning `403`. We added `classify_view_delivery` so `view`-only users receive `403 Forbidden` when requesting `/view` on non-previewable binary files, while active `.html`/`.htm`/`.svg`/`.xml` files are neutralized to `text/plain; charset=utf-8` with `Content-Security-Policy: default-src 'none'; sandbox` and `X-Content-Type-Options: nosniff`.
   2. **Session token storage:** Instead of storing raw session tokens in PostgreSQL `sessions`, only the SHA-256 hash (`token_hash`) is persisted in the DB while the raw random token lives only in an `HttpOnly`, `SameSite=Lax` cookie.
   3. **Deleted-document audit scoping (G4 + G5):** Because audit logs survive document deletion, `GET /api/documents/{doc_id}/audit` falls back to `audit_logs.owner_id` when the document row no longer exists—preventing strangers from reading a deleted document's audit trail while letting the original owner inspect it.
+
+## Entry 4 — Security Test Suite, Threat Model & Code Cleanup
+- **Catches & Fixes:**
+  1. Added automated tests for **permission downgrade (`download` -> `view`)** and **malformed UUIDs (`400` instead of `500`)** in `tests/test_security.py`.
+  2. Removed an unused helper function spotted during diff review (`_signup_client`).
+  3. Verified all 11 security tests pass locally (`python -m pytest -v`) covering G1–G5, logout invalidation, XSS/binary neutralization, path traversal, DB immutability triggers, and SHA-256 tamper detection.
