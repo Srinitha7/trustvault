@@ -29,10 +29,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
         monkeypatch.setenv("TRUSTVAULT_REQUIRE_POSTGRES", "true")
         with psycopg.connect(pg_url) as conn:
             with conn.cursor() as cur:
-                cur.execute("DROP TABLE IF EXISTS document_shares, documents, sessions, users CASCADE")
-                cur.execute("DROP TRIGGER IF EXISTS trg_audit_logs_no_update ON audit_logs")
-                cur.execute("DROP TRIGGER IF EXISTS trg_audit_logs_no_delete ON audit_logs")
-                cur.execute("DROP TABLE IF EXISTS audit_logs CASCADE")
+                cur.execute("DROP TABLE IF EXISTS document_shares, documents, sessions, users, audit_logs CASCADE")
             conn.commit()
     else:
         db_file = tmp_path / "test_trustvault.db"
@@ -306,12 +303,13 @@ def test_g5_audit_http_mutations_blocked_and_tamper_detection(client: TestClient
     assert verify_res.status_code == 200
     assert verify_res.json()["integrity"]["valid"] is True
 
-    # Database trigger blocks UPDATE and DELETE directly at the DB layer
+    # Database trigger blocks UPDATE and DELETE directly at the DB layer (separate txs for Postgres)
     settings = get_settings()
-    with get_tx(settings) as db:
-        with pytest.raises(Exception, match="append-only"):
+    with pytest.raises(Exception, match="append-only"):
+        with get_tx(settings) as db:
             db.execute("UPDATE audit_logs SET details = 'tampered' WHERE id = 1")
-        with pytest.raises(Exception, match="append-only"):
+    with pytest.raises(Exception, match="append-only"):
+        with get_tx(settings) as db:
             db.execute("DELETE FROM audit_logs WHERE id = 1")
 
     # Simulate an offline superuser dropping triggers and tampering a row -> verify_audit_chain catches it
