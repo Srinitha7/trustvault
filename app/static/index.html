@@ -102,7 +102,7 @@
         </div>
         <div>
           <strong class="brand-title">TrustVault</strong>
-          <span class="topbar-sub">Snovasys Fresher Challenge 2026</span>
+          <span class="topbar-sub">Confidential Document Vault</span>
         </div>
       </div>
 
@@ -128,13 +128,13 @@
       <section id="view-dashboard" class="panel-view">
         <div class="hero-banner glass-panel">
           <div class="hero-copy">
-            <span class="eyebrow">ZERO-TRUST SECURITY COMMAND CENTER</span>
+            <span class="eyebrow">PRIVATE DOCUMENT WORKSPACE</span>
             <h2>Welcome back, <span id="dash-greeting-name" class="neon-text">Vault Owner</span></h2>
-            <p class="muted">Every document access, share, and revocation is evaluated live on the server and sealed into a SHA-256 hash chain.</p>
+            <p class="muted">Keep sensitive files private by default, share with exact permissions, and revoke access anytime with a permanent activity record.</p>
             <div class="hero-actions">
               <button id="quick-upload-btn" type="button" class="btn btn-neon">+ Upload Document</button>
               <button id="quick-shared-btn" type="button" class="btn btn-ghost">Shared With Me</button>
-              <button id="quick-verify-btn" type="button" class="btn btn-ghost">Verify Audit Chain</button>
+              <button id="quick-verify-btn" type="button" class="btn btn-ghost">Verify Activity Log</button>
             </div>
           </div>
           <blockquote class="privacy-quote hero-quote">
@@ -156,17 +156,17 @@
           <article class="stat-card glow-amber">
             <span class="stat-label">Shared With Me</span>
             <strong id="stat-shared" class="stat-value">0</strong>
-            <span class="stat-sub">Live server-gated access</span>
+            <span class="stat-sub">Access checked live</span>
           </article>
           <article class="stat-card glow-cyan">
-            <span class="stat-label">Encrypted Vault Storage</span>
+            <span class="stat-label">Vault Storage Used</span>
             <strong id="stat-storage" class="stat-value">0 B</strong>
-            <span class="stat-sub">Private PostgreSQL BYTEA</span>
+            <span class="stat-sub">Private encrypted storage</span>
           </article>
           <article class="stat-card glow-emerald">
-            <span class="stat-label">Audit Chain Status</span>
+            <span class="stat-label">Activity Log Integrity</span>
             <strong id="stat-audit" class="stat-value">0</strong>
-            <span id="stat-audit-sub" class="stat-sub">Checking hash chain...</span>
+            <span id="stat-audit-sub" class="stat-sub">Checking log integrity...</span>
           </article>
         </div>
 
@@ -199,11 +199,11 @@
 
           <section class="card glass-panel">
             <div class="card-head">
-              <h3>Incoming Shared Files &amp; Guarantees</h3>
-              <span class="badge badge-cyan">G1–G5 Enforced</span>
+              <h3>Incoming Shared Files &amp; Protections</h3>
+              <span class="badge badge-cyan">Active</span>
             </div>
             <div id="dash-incoming-container" class="incoming-mini"></div>
-            <h4 class="sub-heading">Active Hard Gates</h4>
+            <h4 class="sub-heading">Active Protections</h4>
             <ul id="guarantees-list" class="guarantees-list"></ul>
           </section>
         </div>
@@ -214,7 +214,7 @@
         <div class="section-head">
           <div>
             <h2>Owned Documents</h2>
-            <p class="muted">Private by default. Stored inside PostgreSQL (max 10 MB). Share or revoke per user anytime.</p>
+            <p class="muted">Files stay private by default (max 10 MB) until you share them. Revoke access per user anytime.</p>
           </div>
         </div>
 
@@ -225,7 +225,7 @@
             <input id="upload-file" type="file" required />
             <button type="submit" class="btn btn-neon">Upload Privately</button>
           </form>
-          <p class="muted small-text">Maximum size: 10 MB. Filenames are sanitized against path traversal. Never stored in public folders.</p>
+          <p class="muted small-text">Maximum file size: 10 MB. Uploaded files are stored privately and never exposed publicly.</p>
         </section>
 
         <section class="card glass-panel">
@@ -242,7 +242,7 @@
         <div class="section-head">
           <div>
             <h2>Shared With Me</h2>
-            <p class="muted">Permissions are checked live on the server for every view and download request.</p>
+            <p class="muted">Access permissions are verified automatically every time you open or download a file.</p>
           </div>
         </div>
 
@@ -259,12 +259,12 @@
       <section id="view-audit" class="panel-view hidden">
         <div class="section-head">
           <div>
-            <h2>Tamper-Evident Audit Trail</h2>
-            <p class="muted">Append-only SHA-256 hash-chained log. Edits and deletes are blocked at both API and PostgreSQL trigger layers.</p>
+            <h2>Activity &amp; Audit Log</h2>
+            <p class="muted">Permanent, tamper-proof record of every sign-in, upload, share, view, download, revocation, and deletion.</p>
           </div>
           <div class="audit-actions">
             <span id="integrity-badge" class="badge badge-neutral">Checking integrity...</span>
-            <button id="verify-chain-btn" type="button" class="btn btn-sm btn-neon">Verify Hash Chain</button>
+            <button id="verify-chain-btn" type="button" class="btn btn-sm btn-neon">Verify Integrity</button>
           </div>
         </div>
 
@@ -312,8 +312,8 @@
         <label>
           Permission Level
           <select id="share-permission">
-            <option value="view">view (preview only — download returns 403)</option>
-            <option value="download">download (view and download allowed)</option>
+            <option value="view">View only (preview in browser, no download)</option>
+            <option value="download">Can download (preview and download allowed)</option>
           </select>
         </label>
         <button type="submit" class="btn btn-neon">Grant / Update Access</button>

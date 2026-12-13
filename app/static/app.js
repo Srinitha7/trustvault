@@ -179,10 +179,10 @@
     const items = [
       ["Account Name", user.full_name || "—"],
       ["Email", user.email],
-      ["Assigned Role", `${user.role} (server-enforced)`],
-      ["Account Created", formatTime(user.created_at)],
-      ["Session Storage", "HttpOnly · SameSite=Lax"],
-      ["File Storage", "PostgreSQL Private BYTEA"],
+      ["Account Type", user.role === "admin" ? "Administrator" : "Member"],
+      ["Member Since", formatTime(user.created_at)],
+      ["Session Status", "Protected Active Session"],
+      ["Vault Mode", "Private by Default"],
     ];
     for (const [label, value] of items) {
       const box = document.createElement("div");
@@ -274,8 +274,8 @@
 
       if (data.integrity) {
         $("stat-audit-sub").textContent = data.integrity.valid
-          ? `Chain verified (${data.integrity.total_entries} total)`
-          : `Tampering detected at #${data.integrity.broken_at_id}`;
+          ? `Log verified (${data.integrity.total_entries} events)`
+          : `Integrity issue detected (#${data.integrity.broken_at_id})`;
       }
 
       renderProfileDetails(data.user);
@@ -627,10 +627,10 @@
     if (!integrity) return;
     if (integrity.valid) {
       badge.className = "badge badge-ok";
-      badge.textContent = `Chain Verified (${integrity.total_entries} entries)`;
+      badge.textContent = `Log Verified (${integrity.total_entries} entries)`;
     } else {
       badge.className = "badge badge-danger";
-      badge.textContent = `Tampering Detected at #${integrity.broken_at_id}`;
+      badge.textContent = `Integrity Alert at #${integrity.broken_at_id}`;
     }
   }
 
@@ -708,7 +708,7 @@
       const data = await apiJson("/api/audit/verify");
       renderIntegrity(data.integrity);
       showToast(
-        data.integrity.valid ? "Audit hash chain verified intact" : "Audit chain tampering detected!",
+        data.integrity.valid ? "Activity log integrity verified" : "Activity log integrity check failed!",
         data.integrity.valid ? "ok" : "error"
       );
       if (state.activeView === "dashboard") loadDashboard();
@@ -801,7 +801,7 @@
       try {
         await apiJson("/api/documents", { method: "POST", body: fd });
         $("upload-form").reset();
-        showToast("Document uploaded privately to PostgreSQL");
+        showToast("Document uploaded privately to your vault");
         loadDocuments();
       } catch (err) {
         showToast(err.message, "error");
