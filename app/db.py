@@ -211,9 +211,15 @@ def init_db(settings: Settings | None = None) -> None:
         migration_files = sorted(MIGRATIONS_DIR.glob("*.sql"))
         with psycopg.connect(cfg.database_url) as conn:
             with conn.cursor() as cur:
-                for path in migration_files:
-                    cur.execute(path.read_text(encoding="utf-8"))
-            conn.commit()
+                # Serialize concurrent startup migrations across multi-worker processes
+                cur.execute("SELECT pg_advisory_lock(884422)")
+                try:
+                    for path in migration_files:
+                        cur.execute(path.read_text(encoding="utf-8"))
+                    conn.commit()
+                finally:
+                    cur.execute("SELECT pg_advisory_unlock(884422)")
+                    conn.commit()
     else:
         db_path = _sqlite_path_from_url(cfg.database_url)
         if db_path != ":memory:":
