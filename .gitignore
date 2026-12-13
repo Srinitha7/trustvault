@@ -23,3 +23,7 @@ venv/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local SQLite dev database
+*.db
+*.db-journal
