@@ -1,16 +1,18 @@
-"""Database connection, transaction, and migration helpers (PostgreSQL primary + SQLite local test fallback)."""
+"""Database connection pooling, transaction management, and migrations."""
 
 from __future__ import annotations
 
 import logging
 import os
 import sqlite3
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 
 from app.config import Settings, get_settings
 
@@ -18,8 +20,13 @@ logger = logging.getLogger(__name__)
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 
+_POOL_LOCK = threading.Lock()
+_PG_POOL: ConnectionPool | None = None
+_PG_POOL_DSN: str | None = None
+
 SQLITE_INIT_SQL = """
 PRAGMA foreign_keys = ON;
+PRAGMA journal_mode = WAL;
 
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
@@ -40,6 +47,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 
 CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
@@ -54,6 +62,7 @@ CREATE TABLE IF NOT EXISTS documents (
 );
 
 CREATE INDEX IF NOT EXISTS idx_documents_owner_id ON documents(owner_id);
+CREATE INDEX IF NOT EXISTS idx_documents_owner_created ON documents(owner_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS document_shares (
     id TEXT PRIMARY KEY,
@@ -68,6 +77,7 @@ CREATE TABLE IF NOT EXISTS document_shares (
 
 CREATE INDEX IF NOT EXISTS idx_shares_document_id ON document_shares(document_id);
 CREATE INDEX IF NOT EXISTS idx_shares_user_id ON document_shares(user_id);
+CREATE INDEX IF NOT EXISTS idx_shares_user_updated ON document_shares(user_id, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS audit_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -88,6 +98,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE INDEX IF NOT EXISTS idx_audit_document_id ON audit_logs(document_id);
 CREATE INDEX IF NOT EXISTS idx_audit_owner_id ON audit_logs(owner_id);
 CREATE INDEX IF NOT EXISTS idx_audit_actor_id ON audit_logs(actor_id);
+CREATE INDEX IF NOT EXISTS idx_audit_owner_id_desc ON audit_logs(owner_id, id DESC);
 
 CREATE TRIGGER IF NOT EXISTS trg_audit_logs_no_update
 BEFORE UPDATE ON audit_logs
@@ -160,17 +171,48 @@ def _sqlite_path_from_url(database_url: str) -> str:
     return path or ":memory:"
 
 
+def _get_pg_pool(cfg: Settings) -> ConnectionPool:
+    """Return a lazily initialized, self-healing psycopg ConnectionPool."""
+    global _PG_POOL, _PG_POOL_DSN
+    with _POOL_LOCK:
+        if _PG_POOL is not None and _PG_POOL_DSN == cfg.database_url:
+            return _PG_POOL
+        if _PG_POOL is not None:
+            _PG_POOL.close()
+        _PG_POOL = ConnectionPool(
+            conninfo=cfg.database_url,
+            min_size=cfg.db_pool_min_size,
+            max_size=cfg.db_pool_max_size,
+            max_idle=300,
+            timeout=10,
+            check=ConnectionPool.check_connection,
+            open=True,
+        )
+        _PG_POOL_DSN = cfg.database_url
+        return _PG_POOL
+
+
+def close_pg_pool() -> None:
+    global _PG_POOL, _PG_POOL_DSN
+    with _POOL_LOCK:
+        if _PG_POOL is not None:
+            _PG_POOL.close()
+            _PG_POOL = None
+            _PG_POOL_DSN = None
+
+
 def init_db(settings: Settings | None = None) -> None:
-    """Apply idempotent schema and immutability triggers."""
+    """Apply all sorted idempotent SQL migrations and triggers."""
     cfg = settings or get_settings()
     if cfg.require_postgres and not is_postgres_url(cfg.database_url):
         raise RuntimeError("TRUSTVAULT_REQUIRE_POSTGRES=true requires a postgresql:// DATABASE_URL")
 
     if is_postgres_url(cfg.database_url):
-        sql = (MIGRATIONS_DIR / "001_init.sql").read_text(encoding="utf-8")
+        migration_files = sorted(MIGRATIONS_DIR.glob("*.sql"))
         with psycopg.connect(cfg.database_url) as conn:
             with conn.cursor() as cur:
-                cur.execute(sql)
+                for path in migration_files:
+                    cur.execute(path.read_text(encoding="utf-8"))
             conn.commit()
     else:
         db_path = _sqlite_path_from_url(cfg.database_url)
@@ -178,7 +220,7 @@ def init_db(settings: Settings | None = None) -> None:
             parent = os.path.dirname(os.path.abspath(db_path))
             os.makedirs(parent, exist_ok=True)
         logger.warning("Running in local SQLite compatibility mode (%s).", db_path)
-        conn = sqlite3.connect(db_path, check_same_thread=False)
+        conn = sqlite3.connect(db_path, check_same_thread=False, timeout=15.0)
         try:
             conn.executescript(SQLITE_INIT_SQL)
             conn.commit()
@@ -194,7 +236,8 @@ def get_tx(settings: Settings | None = None) -> Iterator[DBConnection]:
         raise RuntimeError("TRUSTVAULT_REQUIRE_POSTGRES=true requires a postgresql:// DATABASE_URL")
 
     if is_postgres_url(cfg.database_url):
-        with psycopg.connect(cfg.database_url) as conn:
+        pool = _get_pg_pool(cfg)
+        with pool.connection() as conn:
             try:
                 yield DBConnection(conn, "postgres")
                 conn.commit()
@@ -203,7 +246,7 @@ def get_tx(settings: Settings | None = None) -> Iterator[DBConnection]:
                 raise
     else:
         db_path = _sqlite_path_from_url(cfg.database_url)
-        conn = sqlite3.connect(db_path, check_same_thread=False, isolation_level=None)
+        conn = sqlite3.connect(db_path, check_same_thread=False, isolation_level=None, timeout=15.0)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("BEGIN IMMEDIATE")
@@ -215,3 +258,27 @@ def get_tx(settings: Settings | None = None) -> Iterator[DBConnection]:
             raise
         finally:
             conn.close()
+
+
+def check_db_health(settings: Settings | None = None) -> dict[str, Any]:
+    """Verify database connectivity and report pool status."""
+    cfg = settings or get_settings()
+    try:
+        with get_tx(cfg) as db:
+            row = db.fetchone("SELECT 1 AS ok")
+        healthy = bool(row and row.get("ok") == 1)
+    except Exception as exc:
+        return {"healthy": False, "dialect": "postgres" if is_postgres_url(cfg.database_url) else "sqlite", "error": str(exc)}
+
+    if is_postgres_url(cfg.database_url):
+        stats = _get_pg_pool(cfg).get_stats()
+        return {
+            "healthy": healthy,
+            "dialect": "postgres",
+            "pool": {
+                "size": stats.get("pool_size", 0),
+                "available": stats.get("pool_available", 0),
+                "requests_waiting": stats.get("requests_waiting", 0),
+            },
+        }
+    return {"healthy": healthy, "dialect": "sqlite", "pool": None}

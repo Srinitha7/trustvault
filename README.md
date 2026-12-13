@@ -40,3 +40,9 @@ Secure document-sharing application built with FastAPI and PostgreSQL for the **
      - `TRUSTVAULT_REQUIRE_POSTGRES` = `true`
      - `COOKIE_SECURE` = `true`
 3. Migrations (`migrations/001_init.sql`) run automatically and idempotently on app startup (or manually via `python -m app.migrate`).
+
+## Scalability, SLOs & CI/CD
+- **Connection Pooling & Indexes:** Uses `psycopg_pool.ConnectionPool` with automatic connection health checks and composite indexes in `migrations/002_scale_and_reliability.sql`.
+- **Observability & SLOs:** Every response includes `X-Request-ID` and `X-Response-Time-Ms`; `/api/health` checks database readiness and `/api/slo` reports live availability and p50/p95/p99 latencies (see `SLO.md`).
+- **Rate Limiting:** Sliding-window rate limiting protects auth and upload endpoints (`429 Too Many Requests`).
+- **CI/CD:** `.github/workflows/ci.yml` runs Python/JS syntax checks, fast security tests, and full PostgreSQL 16 integration + trigger tests on every push and PR; `render.yaml` defines the multi-worker Render Web Service blueprint.

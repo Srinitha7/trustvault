@@ -19,6 +19,8 @@ router = APIRouter(prefix="/api", tags=["audit"])
 def get_audit_trail(
     action: str | None = Query(default=None),
     document_id: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=250),
+    offset: int = Query(default=0, ge=0),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> JSONResponse:
     settings = get_settings()
@@ -64,9 +66,9 @@ def get_audit_trail(
             FROM audit_logs
             {where_sql}
             ORDER BY id DESC
-            LIMIT 250
+            LIMIT %s OFFSET %s
             """,
-            tuple(params),
+            tuple([*params, limit, offset]),
         )
         integrity = verify_audit_chain(db)
 

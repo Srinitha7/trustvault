@@ -1,0 +1,74 @@
+name: TrustVault CI/CD
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  lint-and-syntax:
+    name: Static & Syntax Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Compile Python sources
+        run: python -m compileall -q app tests
+      - name: Verify frontend JavaScript syntax
+        run: node --check app/static/app.js
+
+  security-tests-sqlite:
+    name: Security & SLO Suite (Fast Local DB)
+    needs: lint-and-syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run full security & SLO test suite
+        run: python -m pytest -v
+
+  postgres-integration-tests:
+    name: PostgreSQL 16 Integration & Trigger Suite
+    needs: lint-and-syntax
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: trustvault
+          POSTGRES_PASSWORD: trustvault_ci_password
+          POSTGRES_DB: trustvault_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://trustvault:trustvault_ci_password@localhost:5432/trustvault_test
+      TEST_POSTGRES_URL: postgresql://trustvault:trustvault_ci_password@localhost:5432/trustvault_test
+      TRUSTVAULT_REQUIRE_POSTGRES: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run PostgreSQL migrations
+        run: python -m app.migrate
+      - name: Run full security & trigger test suite against PostgreSQL 16
+        run: python -m pytest -v

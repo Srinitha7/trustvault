@@ -6,13 +6,14 @@ import hashlib
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.audit import append_audit_log, format_utc_iso, serialize_audit_row, verify_audit_chain
 from app.config import get_settings
 from app.db import DBConnection, get_tx
+from app.rate_limit import enforce_rate_limit
 from app.security import (
     NO_CACHE_HEADERS,
     classify_view_delivery,
@@ -250,7 +251,11 @@ def get_dashboard(current_user: dict[str, Any] = Depends(get_current_user)) -> J
 
 
 @router.get("/documents")
-def list_documents(current_user: dict[str, Any] = Depends(get_current_user)) -> JSONResponse:
+def list_documents(
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> JSONResponse:
     settings = get_settings()
     with get_tx(settings) as db:
         owned_rows = db.fetchall(
@@ -261,8 +266,9 @@ def list_documents(current_user: dict[str, Any] = Depends(get_current_user)) -> 
             JOIN users u ON u.id = d.owner_id
             WHERE d.owner_id = %s
             ORDER BY d.created_at DESC
+            LIMIT %s OFFSET %s
             """,
-            (current_user["id"],),
+            (current_user["id"], limit, offset),
         )
         shares_rows = db.fetchall(
             """
@@ -284,8 +290,9 @@ def list_documents(current_user: dict[str, Any] = Depends(get_current_user)) -> 
             JOIN users u ON u.id = d.owner_id
             WHERE ds.user_id = %s
             ORDER BY ds.updated_at DESC
+            LIMIT %s OFFSET %s
             """,
-            (current_user["id"],),
+            (current_user["id"], limit, offset),
         )
 
     shares_by_doc: dict[str, list[dict[str, Any]]] = {}
@@ -311,11 +318,13 @@ def list_documents(current_user: dict[str, Any] = Depends(get_current_user)) -> 
 
 @router.post("/documents", status_code=status.HTTP_201_CREATED)
 async def upload_document(
+    request: Request,
     file: UploadFile = File(...),
     title: str = Form(default=""),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> JSONResponse:
     settings = get_settings()
+    enforce_rate_limit(request, "upload", settings.upload_rate_limit_per_min)
     raw_bytes = await file.read(settings.max_upload_bytes + 1)
     if len(raw_bytes) == 0:
         raise HTTPException(status_code=400, detail="Uploaded file cannot be empty")

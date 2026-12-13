@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import re
 import uuid
 from typing import Any
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field
 from app.audit import append_audit_log
 from app.config import get_settings
 from app.db import get_tx
+from app.rate_limit import enforce_rate_limit
 from app.security import (
     NO_CACHE_HEADERS,
     clear_session_cookie,
@@ -43,8 +45,9 @@ class LoginRequest(BaseModel):
 
 
 @router.post("/signup", status_code=status.HTTP_201_CREATED)
-def signup(payload: SignupRequest) -> JSONResponse:
+def signup(payload: SignupRequest, request: Request) -> JSONResponse:
     settings = get_settings()
+    enforce_rate_limit(request, "auth", settings.auth_rate_limit_per_min)
     email = payload.email.strip().lower()
     if not EMAIL_RE.match(email):
         raise HTTPException(status_code=400, detail="Please enter a valid email address")
@@ -87,8 +90,9 @@ def signup(payload: SignupRequest) -> JSONResponse:
 
 
 @router.post("/login")
-def login(payload: LoginRequest) -> JSONResponse:
+def login(payload: LoginRequest, request: Request) -> JSONResponse:
     settings = get_settings()
+    enforce_rate_limit(request, "auth", settings.auth_rate_limit_per_min)
     email = payload.email.strip().lower()
 
     with get_tx(settings) as db:
@@ -104,6 +108,10 @@ def login(payload: LoginRequest) -> JSONResponse:
             )
 
         user_id = str(user["id"])
+        db.execute(
+            "DELETE FROM sessions WHERE expires_at <= %s",
+            (datetime.now(timezone.utc).isoformat(),),
+        )
         raw_token = create_session(db, user_id, settings)
         append_audit_log(
             db,

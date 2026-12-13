@@ -146,55 +146,69 @@ def serialize_audit_row(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def verify_audit_chain(db: DBConnection) -> dict[str, Any]:
-    """Verify the entire SHA-256 hash chain from genesis to tip."""
-    rows = db.fetchall(
-        """
-        SELECT id, actor_id, actor_email, owner_id, action,
-               document_id, document_title, target_email, permission,
-               details, created_at, prev_hash, entry_hash
-        FROM audit_logs
-        ORDER BY id ASC
-        """
-    )
-
+def verify_audit_chain(db: DBConnection, batch_size: int = 500) -> dict[str, Any]:
+    """Verify the entire SHA-256 hash chain from genesis to tip using keyset batching."""
     expected_prev = GENESIS_HASH
-    for row in rows:
-        row_id = row["id"]
-        if row["prev_hash"] != expected_prev:
-            return {
-                "valid": False,
-                "total_entries": len(rows),
-                "broken_at_id": row_id,
-                "reason": f"prev_hash mismatch at entry {row_id}",
-            }
+    last_id = 0
+    total_entries = 0
 
-        created_at_iso = format_utc_iso(row["created_at"])
-        expected_hash = compute_entry_hash(
-            actor_id=str(row["actor_id"]) if row["actor_id"] is not None else None,
-            actor_email=row["actor_email"],
-            owner_id=str(row["owner_id"]) if row["owner_id"] is not None else None,
-            action=row["action"],
-            document_id=str(row["document_id"]) if row["document_id"] is not None else None,
-            document_title=row["document_title"],
-            target_email=row["target_email"],
-            permission=row["permission"],
-            details=row["details"],
-            created_at_iso=created_at_iso,
-            prev_hash=row["prev_hash"],
+    while True:
+        rows = db.fetchall(
+            """
+            SELECT id, actor_id, actor_email, owner_id, action,
+                   document_id, document_title, target_email, permission,
+                   details, created_at, prev_hash, entry_hash
+            FROM audit_logs
+            WHERE id > %s
+            ORDER BY id ASC
+            LIMIT %s
+            """,
+            (last_id, batch_size),
         )
-        if row["entry_hash"] != expected_hash:
-            return {
-                "valid": False,
-                "total_entries": len(rows),
-                "broken_at_id": row_id,
-                "reason": f"entry_hash mismatch at entry {row_id}",
-            }
-        expected_prev = row["entry_hash"]
+        if not rows:
+            break
+
+        for row in rows:
+            total_entries += 1
+            row_id = row["id"]
+            last_id = row_id
+            if row["prev_hash"] != expected_prev:
+                return {
+                    "valid": False,
+                    "total_entries": total_entries,
+                    "broken_at_id": row_id,
+                    "reason": f"prev_hash mismatch at entry {row_id}",
+                }
+
+            created_at_iso = format_utc_iso(row["created_at"])
+            expected_hash = compute_entry_hash(
+                actor_id=str(row["actor_id"]) if row["actor_id"] is not None else None,
+                actor_email=row["actor_email"],
+                owner_id=str(row["owner_id"]) if row["owner_id"] is not None else None,
+                action=row["action"],
+                document_id=str(row["document_id"]) if row["document_id"] is not None else None,
+                document_title=row["document_title"],
+                target_email=row["target_email"],
+                permission=row["permission"],
+                details=row["details"],
+                created_at_iso=created_at_iso,
+                prev_hash=row["prev_hash"],
+            )
+            if row["entry_hash"] != expected_hash:
+                return {
+                    "valid": False,
+                    "total_entries": total_entries,
+                    "broken_at_id": row_id,
+                    "reason": f"entry_hash mismatch at entry {row_id}",
+                }
+            expected_prev = row["entry_hash"]
+
+        if len(rows) < batch_size:
+            break
 
     return {
         "valid": True,
-        "total_entries": len(rows),
+        "total_entries": total_entries,
         "broken_at_id": None,
         "reason": None,
     }

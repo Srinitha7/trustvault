@@ -7,25 +7,45 @@ import sqlite3
 from pathlib import Path
 from typing import Iterator
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 from app.audit import verify_audit_chain
 from app.config import get_settings
-from app.db import get_tx, init_db
+from app.db import close_pg_pool, get_tx, init_db
 from app.main import create_app
+from app.observability import slo_metrics
+from app.rate_limit import rate_limiter
 
 
 @pytest.fixture()
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    db_file = tmp_path / "test_trustvault.db"
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
-    monkeypatch.setenv("TRUSTVAULT_REQUIRE_POSTGRES", "false")
+    rate_limiter.reset()
+    slo_metrics.reset()
+    pg_url = os.getenv("TEST_POSTGRES_URL", "").strip()
+    if pg_url:
+        monkeypatch.setenv("DATABASE_URL", pg_url)
+        monkeypatch.setenv("TRUSTVAULT_REQUIRE_POSTGRES", "true")
+        with psycopg.connect(pg_url) as conn:
+            with conn.cursor() as cur:
+                cur.execute("DROP TABLE IF EXISTS document_shares, documents, sessions, users CASCADE")
+                cur.execute("DROP TRIGGER IF EXISTS trg_audit_logs_no_update ON audit_logs")
+                cur.execute("DROP TRIGGER IF EXISTS trg_audit_logs_no_delete ON audit_logs")
+                cur.execute("DROP TABLE IF EXISTS audit_logs CASCADE")
+            conn.commit()
+    else:
+        db_file = tmp_path / "test_trustvault.db"
+        monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
+        monkeypatch.setenv("TRUSTVAULT_REQUIRE_POSTGRES", "false")
+
     monkeypatch.setenv("COOKIE_SECURE", "false")
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
     init_db(get_settings())
     app = create_app()
     with TestClient(app) as tc:
         yield tc
+    close_pg_pool()
 
 
 def test_signup_enforces_password_min_length_and_forces_user_role(client: TestClient) -> None:
@@ -295,12 +315,20 @@ def test_g5_audit_http_mutations_blocked_and_tamper_detection(client: TestClient
             db.execute("DELETE FROM audit_logs WHERE id = 1")
 
     # Simulate an offline superuser dropping triggers and tampering a row -> verify_audit_chain catches it
-    db_path = os.environ["DATABASE_URL"].replace("sqlite:///", "")
-    raw_conn = sqlite3.connect(db_path)
-    raw_conn.execute("DROP TRIGGER trg_audit_logs_no_update")
-    raw_conn.execute("UPDATE audit_logs SET details = 'forged entry' WHERE id = 1")
-    raw_conn.commit()
-    raw_conn.close()
+    db_url = os.environ["DATABASE_URL"]
+    if db_url.startswith("postgresql://"):
+        with psycopg.connect(db_url) as raw_pg:
+            with raw_pg.cursor() as cur:
+                cur.execute("ALTER TABLE audit_logs DISABLE TRIGGER trg_audit_logs_no_update")
+                cur.execute("UPDATE audit_logs SET details = 'forged entry' WHERE id = 1")
+            raw_pg.commit()
+    else:
+        db_path = db_url.replace("sqlite:///", "")
+        raw_conn = sqlite3.connect(db_path)
+        raw_conn.execute("DROP TRIGGER trg_audit_logs_no_update")
+        raw_conn.execute("UPDATE audit_logs SET details = 'forged entry' WHERE id = 1")
+        raw_conn.commit()
+        raw_conn.close()
 
     with get_tx(settings) as db:
         tamper_check = verify_audit_chain(db)
@@ -376,3 +404,59 @@ def test_dashboard_telemetry_and_isolation(client: TestClient) -> None:
     assert len(bob_dash["incoming_shares"]) == 1
     # Bob's dashboard recent_activity must NOT include Alice's private upload
     assert all("private.txt" not in e["details"] for e in bob_dash["recent_activity"])
+
+
+def test_slo_and_health_endpoints(client: TestClient) -> None:
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+    assert health.json()["database"]["healthy"] is True
+    assert "x-request-id" in health.headers
+    assert "x-response-time-ms" in health.headers
+
+    slo = client.get("/api/slo")
+    assert slo.status_code == 200
+    body = slo.json()
+    assert body["slos"]["availability_target_pct"] == 99.9
+    assert body["slos"]["availability_observed_pct"] == 100.0
+    assert body["slos"]["p95_latency_target_ms"] == 300.0
+    assert body["requests"]["errors_5xx"] == 0
+
+
+def test_rate_limiting_protects_auth_and_uploads(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AUTH_RATE_LIMIT_PER_MIN", "3")
+    rate_limiter.reset()
+
+    for idx in range(3):
+        res = client.post(
+            "/api/auth/login",
+            json={"email": f"missing{idx}@example.com", "password": "wrong"},
+        )
+        assert res.status_code == 401
+
+    blocked = client.post(
+        "/api/auth/login",
+        json={"email": "missing4@example.com", "password": "wrong"},
+    )
+    assert blocked.status_code == 429
+    assert int(blocked.headers["retry-after"]) >= 1
+
+
+def test_pagination_bounds_for_documents_and_audit(client: TestClient) -> None:
+    client.post("/api/auth/signup", json={"email": "alice@example.com", "password": "Password1!"})
+    for idx in range(3):
+        res = client.post(
+            "/api/documents",
+            files={"file": (f"doc{idx}.txt", f"payload-{idx}".encode(), "text/plain")},
+        )
+        assert res.status_code == 201
+
+    page1 = client.get("/api/documents?limit=2&offset=0").json()
+    page2 = client.get("/api/documents?limit=2&offset=2").json()
+    assert len(page1["owned"]) == 2
+    assert len(page2["owned"]) == 1
+
+    audit_page = client.get("/api/audit?limit=2&offset=0").json()
+    assert len(audit_page["entries"]) == 2

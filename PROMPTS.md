@@ -28,3 +28,9 @@ This log documents how AI tools were used while building **TrustVault** for the 
   1. Added automated tests for **permission downgrade (`download` -> `view`)** and **malformed UUIDs (`400` instead of `500`)** in `tests/test_security.py`.
   2. Removed an unused helper function spotted during diff review (`_signup_client`).
   3. Verified all 11 security tests pass locally (`python -m pytest -v`) covering G1–G5, logout invalidation, XSS/binary neutralization, path traversal, DB immutability triggers, and SHA-256 tamper detection.
+
+## Entry 5 — Scalability, Connection Pooling, SLOs & CI/CD
+- **Catches & Fixes:**
+  1. **Per-request Postgres connection overhead:** Replaced raw `psycopg.connect(...)` per transaction with `psycopg_pool.ConnectionPool` (`min_size=1, max_size=10`, `ConnectionPool.check_connection`) so serverless Neon idle drops auto-heal and concurrent requests reuse pooled TLS connections.
+  2. **Unbounded audit verification & list queries:** Upgraded `verify_audit_chain` to use keyset-paginated batches (`LIMIT 500`) and added `limit`/`offset` pagination + composite indexes (`migrations/002_scale_and_reliability.sql`).
+  3. **Abuse & SLO protection:** Added sliding-window rate limiting (`429` + `Retry-After`) on auth/upload routes, expired session pruning on login, structured exception handling with `X-Request-ID`, live `/api/health` + `/api/slo` endpoints (`SLO.md`), `render.yaml`, and a GitHub Actions CI/CD workflow (`.github/workflows/ci.yml`) running tests against both SQLite and real PostgreSQL 16.
